@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Nur auf dem Standard-Branch (oder manuell) releasen
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version bestimmen
+        id: v
+        run: echo "version=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Paket bauen
+        run: |
+          mkdir -p dist/site
+          cp index.html dist/site/
+          cp README.md dist/site/ 2>/dev/null || true
+          (cd dist/site && zip -r ../blast-game-${{ steps.v.outputs.version }}.zip .)
+
+      - name: GitHub Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.v.outputs.version }}
+          name: Blast Game ${{ steps.v.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/blast-game-${{ steps.v.outputs.version }}.zip
+            dist/site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+
+  pages:
+    # Spielbare Web-Version über GitHub Pages (optional, bricht das Release nicht)
+    needs: release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - id: deploy
+        uses: actions/deploy-pages@v4
